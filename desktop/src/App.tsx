@@ -254,23 +254,20 @@ function App() {
       return;
     }
     try {
-      const qs = new URLSearchParams({ branch_id: String(branchId), search: code.trim(), per_page: '40' });
-      const found = await read<ProductResponse>(slug, '/products?' + qs);
-      const matching = found.data.filter(product =>
-        product.barcode === code.trim() || product.sku.toLowerCase() === code.trim().toLowerCase());
-      if (matching.length === 1) {
-        addProduct(matching[0]);
-        setView('pos');
-        setSearchText('');
-      } else if (matching.length > 1) {
-        notify('Multiple products share this barcode/SKU. Select a specific product.', 'error');
-      } else {
+      const qs = new URLSearchParams({ branch_id: String(branchId), code: code.trim() });
+      const result = await read<Envelope<Product>>(slug, '/products/lookup?' + qs);
+      addProduct(result.data);
+      setView('pos');
+      setSearchText('');
+    } catch (error) {
+      const message = friendlyError(error);
+      if (message.includes('(404)')) {
         setView('pos');
         setSearchText(code.trim());
-        notify('No exact barcode or SKU found. Showing product search results.', 'info');
+        notify('No exact barcode/SKU match. Showing search suggestions.', 'info');
+      } else {
+        notify(message, 'error');
       }
-    } catch (error) {
-      notify(friendlyError(error), 'error');
     }
   };
 
