@@ -201,6 +201,15 @@ class Phase9DeviceIntegrationTest extends TestCase
             ->assertOk()->assertJsonPath('meta.total',1)
             ->assertJsonPath('data.0.barcode','4790001234567');
         $this->withHeaders($this->headers($token))
+            ->getJson($uri.'/products/lookup?branch_id='.$f['branch']->id.'&code=WAT-001')
+            ->assertOk()->assertJsonPath('data.sku','WAT-001');
+        $this->withHeaders($this->headers($token))
+            ->getJson($uri.'/products/lookup?branch_id='.$f['branch']->id.'&code=4790001234567')
+            ->assertOk()->assertJsonPath('data.name','Water Bottle');
+        $this->withHeaders($this->headers($token))
+            ->getJson($uri.'/products/lookup?branch_id='.$f['branch']->id.'&code=UNKNOWN-CODE')
+            ->assertNotFound();
+        $this->withHeaders($this->headers($token))
             ->getJson($uri.'/products?branch_id='.$f['branch']->id.'&category_id='.$otherCategory->id)
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
     }
