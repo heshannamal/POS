@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\DeviceAuthController;
 use App\Http\Controllers\Api\V1\StoreDataController;
 use App\Http\Controllers\Api\V1\SyncController;
 use App\Http\Controllers\Api\V1\ShiftController;
+use App\Http\Controllers\Api\V1\CashDrawerController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -45,6 +46,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('/sales',[CheckoutController::class,'store'])
                     ->middleware(['pos.operational','throttle:30,1'])->name('sales.store');
             });
+            Route::post('/shifts/{shift}/drawer/manual', [CashDrawerController::class, 'authorizeManual'])
+                ->middleware(['api.device:pos.drawer.open', 'pos.operational', 'throttle:5,1'])
+                ->name('drawer.manual');
             Route::middleware('api.device:pos.shifts.operate')->group(function (): void {
                 Route::get('/shifts',[ShiftController::class,'index'])->name('shifts.index');
                 Route::post('/shifts',[ShiftController::class,'open'])
