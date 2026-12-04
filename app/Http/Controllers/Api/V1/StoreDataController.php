@@ -40,6 +40,38 @@ class StoreDataController extends Controller
         return response()->json(['data'=>$rows]);
     }
 
+    public function lookupProduct(Request $request, Tenant $tenant)
+    {
+        $data=$request->validate([
+            'branch_id'=>['required','integer',Rule::exists('branches','id')->where('tenant_id',$tenant->id)],
+            'code'=>'required|string|min:1|max:120',
+        ]);
+        app(PosBranchAccess::class)->ensure($request->user(),$tenant,(int)$data['branch_id']);
+        $code=trim($data['code']);
+
+        // Exact matches only; never guess from a fuzzy list during checkout.
+        $matches=PosProduct::where('tenant_id',$tenant->id)
+            ->where('is_active',true)->whereNull('deleted_at')
+            ->where(fn($q)=>$q->where('barcode',$code)->orWhere('sku',$code))
+            ->limit(2)->get();
+
+        if($matches->count()>1){
+            return response()->json(['message'=>'More than one product matches this barcode or SKU.'],409);
+        }
+        $product=$matches->first();
+        abort_unless($product,404,'No product matches the scanned barcode.');
+        $stock=DB::table('pos_stocks')->where('tenant_id',$tenant->id)
+            ->where('branch_id',$data['branch_id'])->where('product_id',$product->id)
+            ->value('quantity');
+        return response()->json(['data'=>[
+            'id'=>$product->id,'name'=>$product->name,'sku'=>$product->sku,
+            'barcode'=>$product->barcode,'category_id'=>$product->category_id,
+            'price_minor'=>$product->price_minor,'track_stock'=>(bool)$product->track_stock,
+            'quantity'=>(int)($stock??0),
+            'updated_at'=>$product->updated_at?->toIso8601String(),
+        ]]);
+    }
+
     public function products(Request $request,Tenant $tenant)
     {
         $data=$request->validate([
