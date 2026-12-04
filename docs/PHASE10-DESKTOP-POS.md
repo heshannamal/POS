@@ -23,3 +23,15 @@ Acceptance gates before calling it production ready:
 5. Review Windows signing, deployment, update policy, and local credential protection.
 
 The codebase retains the original SaaS platform and business web interface; the desktop folder is a separate client using shared backend services.
+
+## Phase 10.5–10.8 extension (December 2026)
+
+The desktop implementation has gained a dedicated [Hardware Integration guide](PHASE10-HARDWARE.md). The latest code introduces:
+- Tenant-scoped exact barcode/SKU lookup endpoint and rapid keyboard-wedge scanner recognition.
+- Windows printer discovery, RAW ESC/POS receipt printing, local printer test and paper-width preferences (58/80mm).
+- Opt-in auto-printing and a cash drawer pulse after recent server-confirmed cash sales, with local duplicate-action ledgers.
+- Separately permissioned `pos.drawer.open` and server-audited attempts for manual drawer opening.
+- Hardware settings inside the existing desktop Settings screen; the normal Windows WebView print dialog remains the safe fallback.
+- Integration tests for exact lookup, drawer authorization, audit creation, and post-close rejection.
+
+Hardware still needs actual Windows printer / scanner / cash drawer acceptance testing, native build verification and installer signing. Browser dialog printing and basic ESC/POS RAW printing are alternative modes, and localized receipt fonts require device-specific support.
