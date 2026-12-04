@@ -90,3 +90,9 @@ A [versioned Laravel Sanctum device API](docs/PHASE9-SHARED-API.md) is provided 
 The [Windows cashier app](desktop/README.md) is now implemented in `desktop/` using Tauri 2, Rust, React and TypeScript. The selected light retail POS layout includes a product grid and category tabs, a right-side cart, cash checkout with idempotent retry, cashier shifts, branch assignments, barcode/SKU search, receipts, keyboard shortcuts, settings, and device-specific token security. It uses the existing Laravel API and does not connect to MySQL directly.
 
 See [Phase 10 implementation and verification](docs/PHASE10-DESKTOP-POS.md). Offline sales, card payment, native ESC/POS printing, updates and final installer signing are deferred pending hardware and deployment testing.
+
+## Phase 10.5 — Desktop hardware integration (Windows)
+
+[Windows printer, barcode scanner, and audited cash-drawer hardware support](docs/PHASE10-HARDWARE.md) has been added to the existing Tauri desktop client. It includes exact server barcode lookup, optional native ESC/POS receipt printing, 58mm/80mm formats, Windows printer selection, manual test print, permission-controlled manual drawer opening, and opt-in automatic print/drawer actions only after confirmed sales.
+
+**Hardware defaults to disabled until tested.** POS Cloud remains online-only. ESC/POS requires a compatible printer and correct drawer pin; spooler success is not proof of physical printing. Use the test checklist and verify the Windows build artifact before distribution.
