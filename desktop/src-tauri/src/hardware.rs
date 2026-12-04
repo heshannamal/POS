@@ -15,7 +15,8 @@ pub struct HardwareSettings {
     pub scanner_enabled: bool,
     pub scanner_min_length: usize,
     pub scanner_max_interval_ms: u64,
-    pub last_auto_drawer_sale: String,
+    pub processed_auto_drawer_sales: Vec<String>,
+    pub processed_auto_print_sales: Vec<String>,
 }
 
 impl Default for HardwareSettings {
@@ -30,7 +31,8 @@ impl Default for HardwareSettings {
             scanner_enabled: true,
             scanner_min_length: 6,
             scanner_max_interval_ms: 90,
-            last_auto_drawer_sale: String::new(),
+            processed_auto_drawer_sales: Vec::new(),
+            processed_auto_print_sales: Vec::new(),
         }
     }
 }
@@ -69,7 +71,8 @@ pub fn save(app: &AppHandle, value: HardwareSettings) -> Result<HardwareSettings
     let previous = settings(app)?;
     // Internal idempotency field is not user-controlled.
     let current = HardwareSettings {
-        last_auto_drawer_sale: previous.last_auto_drawer_sale,
+        processed_auto_drawer_sales: previous.processed_auto_drawer_sales,
+        processed_auto_print_sales: previous.processed_auto_print_sales,
         ..value
     };
     let path = settings_path(app)?;
@@ -166,12 +169,24 @@ pub fn pulse_drawer(app: &AppHandle) -> Result<(), String> {
     raw_print(&cfg.printer, &bytes, "POS Cloud Authorized Drawer Pulse")
 }
 
-pub fn remember_auto_sale(app: &AppHandle, identity: &str) -> Result<bool, String> {
+static HARDWARE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn mark_auto_action(app: &AppHandle, identity: &str, kind: &str) -> Result<bool, String> {
+    if identity.len() > 220 || !["print", "drawer"].contains(&kind) {
+        return Err("Invalid hardware action.".into());
+    }
+    let _guard = HARDWARE_WRITE_LOCK.lock().map_err(|_| "Hardware settings are busy.")?;
     let mut cfg = settings(app)?;
-    if cfg.last_auto_drawer_sale == identity { return Ok(false); }
-    // Prevent a repeated pulse for a retried checkout. Persist BEFORE the pulse,
-    // so a process crash errs on the side of NOT opening the drawer.
-    cfg.last_auto_drawer_sale = identity.to_owned();
+    let ledger = if kind == "print" {
+        &mut cfg.processed_auto_print_sales
+    } else {
+        &mut cfg.processed_auto_drawer_sales
+    };
+    if ledger.iter().any(|entry| entry == identity) { return Ok(false); }
+    // Record BEFORE action: crashes or uncertain spooler results never
+    // automatically repeat a drawer kick or duplicate a printed receipt.
+    ledger.push(identity.to_owned());
+    if ledger.len() > 500 { ledger.drain(..ledger.len() - 500); }
     let path = settings_path(app)?;
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?)
@@ -309,6 +324,6 @@ mod tests {
         });
         let bytes = receipt_bytes(&sale, "Test", "Branch", 32).unwrap();
         assert!(!bytes.windows(3).any(|w| w == [0x1b, b'p', 0]));
-        assert!(bytes.windows(7).any(|w| w == b"Rice?p"));
+        assert!(bytes.windows(6).any(|w| w == b"Rice?p"));
     }
 }
