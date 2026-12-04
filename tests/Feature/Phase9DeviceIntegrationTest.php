@@ -205,4 +205,57 @@ class Phase9DeviceIntegrationTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
     }
 
+    public function test_owner_manual_drawer_request_is_audited_but_not_marked_physically_completed(): void
+    {
+        $f=$this->fixture();
+        $token=$this->deviceLogin($f['owner'],$f['tenant'])['token'];
+        $uri='/api/v1/tenants/'.$f['tenant']->slug;
+        $this->withHeaders($this->headers($token))->postJson($uri.'/shifts',[
+            'register_id'=>$f['register'],'opening_cash'=>'25.00',
+        ])->assertCreated();
+        $shift=DB::table('pos_shifts')->where('tenant_id',$f['tenant']->id)->value('id');
+
+        $this->withHeaders($this->headers($token))->postJson($uri.'/shifts/'.$shift.'/drawer/manual',[
+            'reason'=>'Customer requires change for cash',
+        ])->assertOk();
+
+        $audit=DB::table('audit_logs')->where('tenant_id',$f['tenant']->id)
+            ->where('action','pos.drawer.manual_open_requested')->latest('id')->first();
+        $this->assertNotNull($audit);
+        $this->assertSame($shift,(int)$audit->subject_id);
+        $this->assertStringContainsString('device_not_yet_confirmed',(string)$audit->metadata);
+
+        $this->withHeaders($this->headers($token))->postJson($uri.'/shifts/'.$shift.'/close',[
+            'closing_cash'=>'25.00',
+        ])->assertOk();
+        $this->withHeaders($this->headers($token))->postJson($uri.'/shifts/'.$shift.'/drawer/manual',[
+            'reason'=>'Attempt after shift closure',
+        ])->assertNotFound();
+
+        $this->assertSame(1,DB::table('audit_logs')
+            ->where('tenant_id',$f['tenant']->id)
+            ->where('action','pos.drawer.manual_open_requested')->count());
+    }
+
+    public function test_cashier_without_drawer_permission_cannot_authorize_a_manual_pulse(): void
+    {
+        $f=$this->fixture();
+        $staff=User::factory()->create();
+        $f['tenant']->users()->attach($staff->id,['is_owner'=>false,'status'=>'active']);
+        $cashierRole=DB::table('roles')->where('tenant_id',$f['tenant']->id)
+            ->where('slug','cashier')->value('id');
+        DB::table('role_user')->insert([
+            'tenant_id'=>$f['tenant']->id,'role_id'=>$cashierRole,'user_id'=>$staff->id,
+        ]);
+
+        $staffToken=$this->deviceLogin($staff,$f['tenant'])['token'];
+        $uri='/api/v1/tenants/'.$f['tenant']->slug;
+        $this->withHeaders($this->headers($staffToken))->postJson($uri.'/shifts/999/drawer/manual',[
+            'reason'=>'Testing unauthorized manual opening',
+        ])->assertForbidden();
+        $this->assertSame(0,DB::table('audit_logs')
+            ->where('tenant_id',$f['tenant']->id)
+            ->where('action','pos.drawer.manual_open_requested')->count());
+    }
+
 }
