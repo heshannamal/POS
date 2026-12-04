@@ -283,9 +283,9 @@ mod os_print {
             let doc_name = wide(title);
             let datatype = wide("RAW");
             let doc = DOC_INFO_1W {
-                pDocName: doc_name.as_ptr(),
-                pOutputFile: ptr::null(),
-                pDatatype: datatype.as_ptr(),
+                pDocName: doc_name.as_ptr() as *mut u16,
+                pOutputFile: ptr::null_mut(),
+                pDatatype: datatype.as_ptr() as *mut u16,
             };
             let job = StartDocPrinterW(handle.0, 1, &doc as *const _ as *const u8);
             if job == 0 {
