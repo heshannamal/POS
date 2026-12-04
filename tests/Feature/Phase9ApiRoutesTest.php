@@ -29,6 +29,7 @@ class Phase9ApiRoutesTest extends TestCase
             'api.v1.tenants.shifts.open',
             'api.v1.tenants.shifts.movement',
             'api.v1.tenants.shifts.close',
+            'api.v1.tenants.drawer.manual',
         ];
         foreach ($expected as $name) {
             $route=Route::getRoutes()->getByName($name);
@@ -66,6 +67,16 @@ class Phase9ApiRoutesTest extends TestCase
         }
         $this->assertNotContains('pos.operational',
             Route::getRoutes()->getByName('api.v1.tenants.shifts.close')->gatherMiddleware());
+    }
+
+    public function test_manual_drawer_opening_requires_specific_permission_and_active_business(): void
+    {
+        $route=Route::getRoutes()->getByName('api.v1.tenants.drawer.manual');
+        $this->assertNotNull($route);
+        $this->assertContains('api.device:pos.drawer.open',$route->gatherMiddleware());
+        $this->assertContains('pos.operational',$route->gatherMiddleware());
+        $this->assertContains('throttle:5,1',$route->gatherMiddleware());
+        $this->assertNotContains('GET',$route->methods());
     }
 
     public function test_sale_writes_require_active_subscription_and_non_get_method(): void
