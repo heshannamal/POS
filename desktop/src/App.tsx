@@ -8,6 +8,9 @@ import {
   SlidersHorizontal, Store, Sun, Trash2, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { friendlyError, login, logout, read, session, write } from './bridge';
+import { hardware, type HardwareSettings } from './hardware';
+import HardwarePanel from './HardwarePanel';
+import { useBarcodeScanner } from './useBarcodeScanner';
 import type {
   Branch, CartItem, Category, CheckoutPayload, HeldCart, OpenShift, PageMeta,
   Product, Profile, Register, Sale, SaleDetail, SessionInfo, View
@@ -73,6 +76,7 @@ function App() {
   const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
   const [receipt, setReceipt] = useState<SaleDetail | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
+  const [hardwareSettings, setHardwareSettings] = useState<HardwareSettings | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const slug = profile?.tenant.slug ?? sessionInfo?.tenant_slug ?? '';
@@ -92,6 +96,12 @@ function App() {
   const notify = useCallback((text: string, kind: Notice['kind'] = 'info') => {
     setNotice({ text, kind });
   }, []);
+
+  useEffect(() => {
+    void hardware.get()
+      .then(setHardwareSettings)
+      .catch(error => notify('Unable to read hardware configuration: ' + friendlyError(error), 'error'));
+  }, [notify]);
 
   const loadProfile = useCallback(async (tenantSlug: string) => {
     const [account, branchResult] = await Promise.all([
@@ -237,23 +247,59 @@ function App() {
     setView('pos');
   };
 
-  const onScanKey = async (event: KeyboardEvent<HTMLInputElement>) => {
+  const lookupBarcode = async (code: string) => {
+    if (!code.trim() || !branchId || !profile) return;
+    if (pendingCheckout) {
+      notify('Resolve the pending payment attempt before adding scanned products.', 'error');
+      return;
+    }
+    try {
+      const qs = new URLSearchParams({ branch_id: String(branchId), search: code.trim(), per_page: '40' });
+      const found = await read<ProductResponse>(slug, '/products?' + qs);
+      const matching = found.data.filter(product =>
+        product.barcode === code.trim() || product.sku.toLowerCase() === code.trim().toLowerCase());
+      if (matching.length === 1) {
+        addProduct(matching[0]);
+        setView('pos');
+        setSearchText('');
+      } else if (matching.length > 1) {
+        notify('Multiple products share this barcode/SKU. Select a specific product.', 'error');
+      } else {
+        setView('pos');
+        setSearchText(code.trim());
+        notify('No exact barcode or SKU found. Showing product search results.', 'info');
+      }
+    } catch (error) {
+      notify(friendlyError(error), 'error');
+    }
+  };
+
+  const onScanKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
-    const code = searchText.trim();
-    if (!code || !branchId) return;
+    void lookupBarcode(searchText);
+  };
+
+  useBarcodeScanner({
+    enabled: hardwareSettings?.scanner_enabled ?? true,
+    minLength: hardwareSettings?.scanner_min_length ?? 6,
+    intervalMs: hardwareSettings?.scanner_max_interval_ms ?? 90,
+    paused: !profile || !branchId || Boolean(pendingCheckout) ||
+      Boolean(checkoutOpen) || Boolean(shiftMode) || Boolean(receipt),
+    onScan: code => { void lookupBarcode(code); }
+  });
+
+  const printCurrentReceipt = async () => {
+    if (!receipt) return;
+    if (!hardwareSettings || hardwareSettings.print_mode === 'dialog') {
+      window.print();
+      return;
+    }
     try {
-      const qs = new URLSearchParams({ branch_id: String(branchId), search: code, per_page: '20' });
-      const found = await read<ProductResponse>(slug, '/products?' + qs);
-      const match = found.data.find(product => product.barcode === code || product.sku.toLowerCase() === code.toLowerCase());
-      if (match) {
-        addProduct(match);
-        setSearchText('');
-      } else {
-        setSearchTerm(code);
-        notify('Showing matches for: ' + code);
-      }
-    } catch (error) { notify(friendlyError(error), 'error'); }
+      notify(await hardware.print(receipt.id), 'success');
+    } catch (error) {
+      notify(friendlyError(error) + ' Use the Windows dialog fallback in Hardware Settings if needed.', 'error');
+    }
   };
 
   const refreshAll = async () => {
@@ -316,20 +362,35 @@ function App() {
     };
     setPendingCheckout(candidate);
     setCheckoutBusy(true);
+    let completed: SaleDetail;
     try {
       const result = await write<Envelope<SaleDetail>>(profile.tenant.slug, '/sales', candidate.payload);
-      setReceipt(result.data);
-      setCart([]);
-      setDiscountText('0');
-      setPendingCheckout(null);
-      setCheckoutOpen(false);
-      setCashTendered('');
-      await refreshOperations();
-      setRefreshIndex(value => value + 1);
-      notify('Sale #' + result.data.id + ' completed successfully.', 'success');
+      completed = result.data;
     } catch (error) {
-      notify('Sale not confirmed: ' + friendlyError(error) + '. Retry the same transaction key after checking connectivity.', 'error');
-    } finally { setCheckoutBusy(false); }
+      setCheckoutBusy(false);
+      notify('Sale not confirmed: ' + friendlyError(error) +
+        '. Retry the SAME transaction key after checking sales history.', 'error');
+      return;
+    }
+
+    // Financial transaction is confirmed at this point. Hardware failure or
+    // catalog-refresh failure must never be presented as a failed sale.
+    setReceipt(completed);
+    setCart([]);
+    setDiscountText('0');
+    setPendingCheckout(null);
+    setCheckoutOpen(false);
+    setCashTendered('');
+    setCheckoutBusy(false);
+    notify('Sale #' + completed.id + ' completed successfully.', 'success');
+
+    void hardware.afterSale(completed.id).then(result => {
+      if (result.messages.length) notify(result.messages.join(' '), 'error');
+    }).catch(error => notify('Sale completed, but hardware action failed: ' +
+      friendlyError(error), 'error'));
+    void refreshOperations().catch(error => notify(
+      'Sale completed. Refresh the register manually: ' + friendlyError(error), 'error'));
+    setRefreshIndex(value => value + 1);
   };
 
   const openSale = async (id: number) => {
@@ -632,6 +693,8 @@ function App() {
           <section className="screen-card settings-card"><div className="screen-card-head"><h2>Appearance</h2></div>
             <button className="outline-action" onClick={() => setDark(value => !value)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}
               Switch to {dark ? 'light' : 'dark'} mode</button></section>
+          <HardwarePanel settings={hardwareSettings} onSaved={setHardwareSettings}
+            shiftId={activeShift?.id ?? null} onNotice={notify}/>
           <button className="signout-button" onClick={() => void doLogout()}><LogOut size={18}/> Sign out of this device</button>
         </div>}
       </div>
@@ -696,7 +759,8 @@ function App() {
     {receipt && <div className="modal-backdrop receipt-overlay" onMouseDown={event => { if (event.target === event.currentTarget) setReceipt(null); }}>
       <div className="receipt-dialog"><div className="receipt-screen-actions">
         <strong><Receipt size={18}/> Sale #{receipt.id}</strong>
-        <div><button onClick={() => window.print()} className="outline-action"><Printer size={16}/> Print</button>
+        <div><button onClick={() => void printCurrentReceipt()} className="outline-action"><Printer size={16}/>
+          {hardwareSettings?.print_mode === 'escpos' ? 'Print (ESC/POS)' : 'Print'}</button>
           <button className="subtle-icon" onClick={() => setReceipt(null)}><X size={19}/></button></div></div>
         <div className="print-receipt">
           <h2>{profile.tenant.name}</h2><p>{currentBranch?.name ?? 'POS Cloud Store'}</p>
