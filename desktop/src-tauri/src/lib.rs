@@ -290,9 +290,10 @@ async fn verified_sale(app: &AppHandle, sale_id: u64) -> Result<(Value, Value, S
 async fn print_verified_receipt(app: AppHandle, sale_id: u64) -> Result<String, String> {
     let (sale, profile, branch) = verified_sale(&app, sale_id).await?;
     let business = profile["tenant"]["name"].as_str().unwrap_or("POS Cloud");
+    let business = business.to_owned();
     let app_copy = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        hardware::print_receipt(&app_copy, &sale, business, &branch)
+        hardware::print_receipt(&app_copy, &sale, &business, &branch)
     }).await.map_err(|e| e.to_string())?;
     result?;
     Ok("Receipt queued. Verify it printed correctly.".into())
