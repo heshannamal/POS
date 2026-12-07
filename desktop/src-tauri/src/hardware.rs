@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{fs, path::PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -225,7 +225,7 @@ mod os_print {
     use windows_sys::Win32::Graphics::Printing::{
         ClosePrinter, DOC_INFO_1W, EndDocPrinter, EndPagePrinter, EnumPrintersW,
         OpenPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W,
-        StartDocPrinterW, StartPagePrinter, WritePrinter,
+        StartDocPrinterW, StartPagePrinter, WritePrinter, PRINTER_HANDLE,
     };
 
     fn wide(value: &str) -> Vec<u16> {
@@ -265,16 +265,16 @@ mod os_print {
         }
     }
 
-    struct PrinterHandle(*mut c_void);
+    struct PrinterHandle(PRINTER_HANDLE);
     impl Drop for PrinterHandle {
         fn drop(&mut self) {
-            if !self.0.is_null() { unsafe { ClosePrinter(self.0); } }
+            if !self.0.Value.is_null() { unsafe { ClosePrinter(self.0); } }
         }
     }
 
     pub fn write(name: &str, bytes: &[u8], title: &str) -> Result<(), String> {
         unsafe {
-            let mut handle = ptr::null_mut();
+            let mut handle = PRINTER_HANDLE { Value: ptr::null_mut() };
             let printer = wide(name);
             if OpenPrinterW(printer.as_ptr(), &mut handle, ptr::null()) == 0 {
                 return Err(format!("Unable to open printer: {}", std::io::Error::last_os_error()));
@@ -287,7 +287,7 @@ mod os_print {
                 pOutputFile: ptr::null_mut(),
                 pDatatype: datatype.as_ptr() as *mut u16,
             };
-            let job = StartDocPrinterW(handle.0, 1, &doc as *const _ as *const u8);
+            let job = StartDocPrinterW(handle.0, 1, &doc);
             if job == 0 {
                 return Err(format!("Unable to start RAW print job: {}", std::io::Error::last_os_error()));
             }
