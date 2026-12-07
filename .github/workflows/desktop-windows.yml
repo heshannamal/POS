@@ -37,6 +37,9 @@ jobs:
       - name: Generate Windows icons
         working-directory: desktop
         run: npx tauri icon src-tauri/icons/app-icon.svg
+      - name: Run native Rust receipt and drawer safety tests
+        working-directory: desktop/src-tauri
+        run: cargo test --lib --locked
       - name: Build NSIS installer
         working-directory: desktop
         run: npm run build:desktop
